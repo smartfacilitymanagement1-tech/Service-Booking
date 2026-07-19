@@ -24,12 +24,13 @@
         // TODO: Replace with your real Firebase project config
         // Firebase Console -> Project Settings -> General -> Your apps -> SDK setup and configuration
         const firebaseConfig = {
-            apiKey: "YOUR_API_KEY",
-            authDomain: "YOUR_PROJECT.firebaseapp.com",
-            projectId: "YOUR_PROJECT",
-            storageBucket: "YOUR_PROJECT.appspot.com",
-            messagingSenderId: "YOUR_SENDER_ID",
-            appId: "YOUR_APP_ID"
+            apiKey: "AIzaSyC6cHoX2u9Oyczl1D_QuRNkNCxPOPnXKSI",
+            authDomain: "smart-facility-managemen-220ca.firebaseapp.com",
+            projectId: "smart-facility-managemen-220ca",
+            storageBucket: "smart-facility-managemen-220ca.firebasestorage.app",
+            messagingSenderId: "915199644606",
+            appId: "1:915199644606:web:6dee88af0cb7c584971fef",
+            measurementId: "G-RK57F6ZRKX"
         };
         firebase.initializeApp(firebaseConfig);
         const db = firebase.firestore();
@@ -358,8 +359,22 @@
           const [adminAuthed, setAdminAuthed] = useState(false);
           const [adminPasswordInput, setAdminPasswordInput] = useState('');
           const [adminError, setAdminError] = useState('');
+          const [adminView, setAdminView] = useState('bookings'); // 'bookings' | 'contact'
           const [bookings, setBookings] = useState([]);
           const [bookingsLoading, setBookingsLoading] = useState(false);
+
+          // Contact details — default values used until Firestore loads
+          // (and as a fallback if Firestore is empty / offline).
+          const defaultContact = {
+            phone: '+91 9294600060',
+            email: 'smartfacilitiesmanagement1@gmail.com',
+            address: '150, Ayodhyapuri Colony, Kodriya, Mhow, Dist. Indore',
+            hours: 'Mon-Sat: 9 AM - 6 PM',
+            extra: []
+          };
+          const [contactDetails, setContactDetails] = useState(defaultContact);
+          const [contactForm, setContactForm] = useState(defaultContact);
+          const [contactSaving, setContactSaving] = useState(false);
 
           // Load bookings from Firestore whenever admin logs into the admin tab
           useEffect(() => {
@@ -380,6 +395,22 @@
               return () => unsubscribe();
             }
           }, [activeTab, adminAuthed]);
+
+          // Load contact details from Firestore (public — everyone sees the Contact tab)
+          useEffect(() => {
+            if (!window.FIREBASE_CONFIGURED) return;
+            const unsubscribe = db.collection('settings').doc('contact').onSnapshot(
+              (doc) => {
+                if (doc.exists) {
+                  const data = { ...defaultContact, ...doc.data() };
+                  setContactDetails(data);
+                  setContactForm(data);
+                }
+              },
+              (err) => console.error('Error loading contact details:', err)
+            );
+            return () => unsubscribe();
+          }, []);
 
           const services = [
             { id: 1, name: 'Facade Cleaning', price: '₹7/sq.ft', icon: '🏢', desc: 'High-rise building cleaning & facade restoration' },
@@ -560,11 +591,12 @@
 
               <div className="bg-white rounded-2xl shadow-md p-4 space-y-3">
                 {[
-                  { icon: 'phone', title: 'Phone', value: '+91 9294600060', href: 'tel:+919294600060' },
-                  { icon: 'mail', title: 'Email', value: 'smartfacilitiesmanagement1@gmail.com', href: 'mailto:smartfacilitiesmanagement1@gmail.com' },
-                  { icon: 'map', title: 'Address', value: '150, Ayodhyapuri Colony, Kodriya, Mhow, Dist. Indore', href: null },
-                  { icon: 'clock', title: 'Hours', value: 'Mon-Sat: 9 AM - 6 PM', href: null }
-                ].map((item, i) => (
+                  { icon: 'phone', title: 'Phone', value: contactDetails.phone, href: contactDetails.phone ? 'tel:' + contactDetails.phone.replace(/[^+\d]/g, '') : null },
+                  { icon: 'mail', title: 'Email', value: contactDetails.email, href: contactDetails.email ? 'mailto:' + contactDetails.email : null },
+                  { icon: 'map', title: 'Address', value: contactDetails.address, href: null },
+                  { icon: 'clock', title: 'Hours', value: contactDetails.hours, href: null },
+                  ...(contactDetails.extra || []).map(item => ({ icon: 'star', title: item.label, value: item.value, href: item.link || null }))
+                ].filter(item => item.value).map((item, i) => (
                   <div key={i} className="flex items-start gap-3 p-3 hover:bg-purple-50 rounded-xl">
                     <div className="bg-purple-100 p-2 rounded-full text-purple-600">
                       <Icon name={item.icon} size={20} />
@@ -639,47 +671,147 @@
               );
             }
 
+            const handleContactSave = (e) => {
+              e.preventDefault();
+              setContactSaving(true);
+              db.collection('settings').doc('contact').set(contactForm, { merge: true })
+                .then(() => {
+                  setContactSaving(false);
+                  alert('✅ Contact details updated.');
+                })
+                .catch((err) => {
+                  setContactSaving(false);
+                  console.error('Error saving contact details:', err);
+                  alert('Could not save contact details: ' + (err.code || err.message));
+                });
+            };
+
+            const updateExtra = (idx, field, value) => {
+              const next = [...(contactForm.extra || [])];
+              next[idx] = { ...next[idx], [field]: value };
+              setContactForm({ ...contactForm, extra: next });
+            };
+
+            const addExtra = () => {
+              setContactForm({
+                ...contactForm,
+                extra: [...(contactForm.extra || []), { label: '', value: '', link: '' }]
+              });
+            };
+
+            const removeExtra = (idx) => {
+              const next = (contactForm.extra || []).filter((_, i) => i !== idx);
+              setContactForm({ ...contactForm, extra: next });
+            };
+
             return (
               <div className="space-y-3 p-4">
                 <div className="bg-gradient-to-r from-purple-600 to-pink-500 text-white p-5 rounded-2xl shadow-xl flex items-center justify-between">
                   <div>
-                    <h1 className="text-xl font-bold mb-1">Bookings</h1>
-                    <p className="text-sm">{bookings.length} total</p>
+                    <h1 className="text-xl font-bold mb-1">
+                      {adminView === 'bookings' ? 'Bookings' : 'Contact Details'}
+                    </h1>
+                    <p className="text-sm">
+                      {adminView === 'bookings' ? `${bookings.length} total` : 'Shown on the Contact tab'}
+                    </p>
                   </div>
                   <button onClick={() => { setAdminAuthed(false); setAdminPasswordInput(''); }} className="bg-white text-purple-700 text-xs font-semibold px-3 py-2 rounded-lg">
                     Log Out
                   </button>
                 </div>
 
-                {bookingsLoading && (
-                  <div className="text-center text-sm text-gray-500 py-6">Loading bookings...</div>
+                <div className="flex gap-2 bg-white rounded-xl p-1 shadow-md">
+                  <button
+                    onClick={() => setAdminView('bookings')}
+                    className={`flex-1 py-2 rounded-lg text-sm font-semibold ${adminView === 'bookings' ? 'bg-purple-600 text-white' : 'text-gray-500'}`}
+                  >
+                    Bookings
+                  </button>
+                  <button
+                    onClick={() => setAdminView('contact')}
+                    className={`flex-1 py-2 rounded-lg text-sm font-semibold ${adminView === 'contact' ? 'bg-purple-600 text-white' : 'text-gray-500'}`}
+                  >
+                    Contact Details
+                  </button>
+                </div>
+
+                {adminView === 'bookings' && (
+                  <>
+                    {bookingsLoading && (
+                      <div className="text-center text-sm text-gray-500 py-6">Loading bookings...</div>
+                    )}
+
+                    {!bookingsLoading && bookings.length === 0 && (
+                      <div className="bg-white rounded-2xl shadow-md p-5 text-center text-sm text-gray-500">
+                        No bookings yet.
+                      </div>
+                    )}
+
+                    {bookings.map(b => (
+                      <div key={b.id} className="bg-white rounded-2xl shadow-md p-4 space-y-1">
+                        <div className="flex items-center justify-between mb-1">
+                          <h3 className="font-bold text-purple-800">{b.name || 'Unnamed'}</h3>
+                          <span className="text-[10px] bg-pink-100 text-pink-700 px-2 py-1 rounded-full font-semibold">
+                            {b.status || 'new'}
+                          </span>
+                        </div>
+                        <p className="text-xs text-gray-600">📞 {b.phone}</p>
+                        {b.email && <p className="text-xs text-gray-600">✉️ {b.email}</p>}
+                        <p className="text-xs text-gray-600">🧹 {b.service}</p>
+                        {b.date && <p className="text-xs text-gray-600">📅 {b.date}</p>}
+                        {b.area && <p className="text-xs text-gray-600">📐 {b.area} sq.ft</p>}
+                        {b.message && <p className="text-xs text-gray-500 italic">"{b.message}"</p>}
+                        <p className="text-[10px] text-gray-400 pt-1">
+                          {b.timestamp?.toDate ? b.timestamp.toDate().toLocaleString() : 'Just now'}
+                        </p>
+                      </div>
+                    ))}
+                  </>
                 )}
 
-                {!bookingsLoading && bookings.length === 0 && (
-                  <div className="bg-white rounded-2xl shadow-md p-5 text-center text-sm text-gray-500">
-                    No bookings yet.
+                {adminView === 'contact' && (
+                  <div className="bg-white rounded-2xl shadow-md p-5">
+                    <form className="space-y-3" onSubmit={handleContactSave}>
+                      <div>
+                        <label className="text-xs font-semibold text-gray-500">Phone</label>
+                        <input type="tel" className="w-full p-3 border-2 border-gray-300 rounded-xl mt-1" value={contactForm.phone} onChange={e => setContactForm({ ...contactForm, phone: e.target.value })} />
+                      </div>
+                      <div>
+                        <label className="text-xs font-semibold text-gray-500">Email</label>
+                        <input type="email" className="w-full p-3 border-2 border-gray-300 rounded-xl mt-1" value={contactForm.email} onChange={e => setContactForm({ ...contactForm, email: e.target.value })} />
+                      </div>
+                      <div>
+                        <label className="text-xs font-semibold text-gray-500">Address</label>
+                        <textarea rows="2" className="w-full p-3 border-2 border-gray-300 rounded-xl mt-1" value={contactForm.address} onChange={e => setContactForm({ ...contactForm, address: e.target.value })}></textarea>
+                      </div>
+                      <div>
+                        <label className="text-xs font-semibold text-gray-500">Business Hours</label>
+                        <input type="text" className="w-full p-3 border-2 border-gray-300 rounded-xl mt-1" value={contactForm.hours} onChange={e => setContactForm({ ...contactForm, hours: e.target.value })} />
+                      </div>
+
+                      <div className="pt-2 border-t">
+                        <div className="flex items-center justify-between mb-2">
+                          <label className="text-xs font-semibold text-gray-500">Additional Contact Options</label>
+                          <button type="button" onClick={addExtra} className="text-xs text-purple-600 font-semibold">+ Add</button>
+                        </div>
+                        {(contactForm.extra || []).map((item, idx) => (
+                          <div key={idx} className="border rounded-xl p-3 mb-2 space-y-2">
+                            <div className="flex gap-2">
+                              <input type="text" placeholder="Label (e.g. WhatsApp)" className="flex-1 p-2 border-2 border-gray-200 rounded-lg text-sm" value={item.label} onChange={e => updateExtra(idx, 'label', e.target.value)} />
+                              <button type="button" onClick={() => removeExtra(idx)} className="text-red-500 text-xs px-2">Remove</button>
+                            </div>
+                            <input type="text" placeholder="Value shown to customers" className="w-full p-2 border-2 border-gray-200 rounded-lg text-sm" value={item.value} onChange={e => updateExtra(idx, 'value', e.target.value)} />
+                            <input type="text" placeholder="Link (optional, e.g. https://wa.me/91...)" className="w-full p-2 border-2 border-gray-200 rounded-lg text-sm" value={item.link} onChange={e => updateExtra(idx, 'link', e.target.value)} />
+                          </div>
+                        ))}
+                      </div>
+
+                      <button type="submit" disabled={contactSaving} className="w-full bg-purple-600 text-white py-3 rounded-xl font-semibold disabled:opacity-60">
+                        {contactSaving ? 'Saving...' : 'Save Contact Details'}
+                      </button>
+                    </form>
                   </div>
                 )}
-
-                {bookings.map(b => (
-                  <div key={b.id} className="bg-white rounded-2xl shadow-md p-4 space-y-1">
-                    <div className="flex items-center justify-between mb-1">
-                      <h3 className="font-bold text-purple-800">{b.name || 'Unnamed'}</h3>
-                      <span className="text-[10px] bg-pink-100 text-pink-700 px-2 py-1 rounded-full font-semibold">
-                        {b.status || 'new'}
-                      </span>
-                    </div>
-                    <p className="text-xs text-gray-600">📞 {b.phone}</p>
-                    {b.email && <p className="text-xs text-gray-600">✉️ {b.email}</p>}
-                    <p className="text-xs text-gray-600">🧹 {b.service}</p>
-                    {b.date && <p className="text-xs text-gray-600">📅 {b.date}</p>}
-                    {b.area && <p className="text-xs text-gray-600">📐 {b.area} sq.ft</p>}
-                    {b.message && <p className="text-xs text-gray-500 italic">"{b.message}"</p>}
-                    <p className="text-[10px] text-gray-400 pt-1">
-                      {b.timestamp?.toDate ? b.timestamp.toDate().toLocaleString() : 'Just now'}
-                    </p>
-                  </div>
-                ))}
               </div>
             );
           };
